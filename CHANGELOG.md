@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - 2026-12-21
 
+### Added
+
+- `shotsheet export --csv PATH` writes a UTF-8 (BOM-free) CSV shot list: one row
+  per shot with `index,tc_in,tc_out,duration_ms`, the description fields
+  `shot_size/camera/movement/props/scene` (props joined by `; `) and the caption
+  text when present. Omitting the flag leaves the existing export output
+  unchanged.
+- `shotsheet export --srt PATH` writes an SRT caption file from each shot's
+  caption using `in_ms`/`out_ms` in `HH:MM:SS,mmm` form; shots without a caption
+  are skipped. Unit tests cover both formats and the CLI wiring.
+- README figures under `assets/` are refreshed from the schema-3 `web/assets/`
+  SVGs (light/dark and mobile) with the current palette and v0.2 labels; mobile
+  halo shapes stay inside the viewBox, and `docs/demo-results.json` now carries
+  verbatim `steps` captured from a fresh 60-second, 12-cut run.
+
 ### Fixed
 
 - Web: pasting a non-empty API key checks the 视觉描述 box, and the box is no

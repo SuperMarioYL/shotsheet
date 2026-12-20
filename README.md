@@ -139,6 +139,7 @@ ShotSheet
 | 网页内联编辑 | 已实现 | 打开已有 `shots.json` 后改动写回该文件；粘贴非空 Key 自动勾选视觉，跳过视觉有提示，过期保存返回 409 |
 | A4 分镜表 | 已实现 | `shots.html`，A4 打印版式；12 镜可排在一页 |
 | 剪映 draft 导出 | 已实现 | 明文 `draft_content.json`，每镜一段，微秒时间码；原子写入并拒绝覆盖其他工程 |
+| CSV 分镜表与 SRT 字幕 | 已实现 | `export --csv` 每镜一行（含景别/机位/运镜/道具/场景/字幕）；`export --srt` 只导出有字幕的镜头，时间来自 `in_ms`/`out_ms` |
 | 批量队列 / 共享模板 / 多账号 | 未实现（团队版路线） | 见「付费」 |
 
 ## 平台规则与字幕安全区
@@ -154,7 +155,7 @@ uv run shotsheet rules shots.json --caption-box 88,100,4,96   # 越界示例，�
 
 诚实说明：v0.2.0 仍无法识别已经烧进画面里的字幕。安全区校验的对象是 `source.caption_box` 这块**计划**字幕区，而不是原片文字的实际包围盒。规则 id 写成 `planned_caption_safe_area` 就是为了不造成误解。
 
-## 导出剪映
+## 导出剪映、CSV 与 SRT
 
 ```bash
 # 先看计划：画布、轨道、每段的 timeline / source 时间码，不写文件
@@ -162,7 +163,12 @@ uv run shotsheet export shots.json --jianying-dir ./jianying --dry-run
 
 # 真正写出 draft 目录，并把源片路径嵌进素材
 uv run shotsheet export shots.json --jianying-dir ./jianying --video demo.mp4
+
+# 同时写出给剪辑的 CSV 分镜表和 SRT 字幕
+uv run shotsheet export shots.json --jianying-dir ./jianying --csv shotlist.csv --srt captions.srt
 ```
+
+`--csv` 写出无 BOM 的 UTF-8 分镜表，每个镜头一行，列为 `index,tc_in,tc_out,duration_ms,shot_size,camera,movement,props,scene,caption`；道具用 `; ` 连接，没有的字段留空。`--srt` 从每个镜头的 `caption` 生成 SRT 字幕（时间取 `in_ms`/`out_ms`，格式 `HH:MM:SS,mmm`），没有字幕的镜头跳过；因此没有跑 `--transcribe` 的无声片源会得到空字幕文件。不加这两个参数时导出行为与之前完全一致。
 
 输出是一个剪映 draft root：
 

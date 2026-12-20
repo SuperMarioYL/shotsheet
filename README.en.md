@@ -139,6 +139,7 @@ Two constraints make quality auditable: every field carries a `tc_in`, so a pers
 | Inline web editing | Implemented | Open an existing `shots.json` and edits persist to that file; pasting a non-empty key checks vision, skipped vision shows a notice, and a stale save returns 409 |
 | A4 shot sheet | Implemented | `shots.html`, A4 print layout; 12 shots fit on one page |
 | Jianying draft export | Implemented | Plaintext `draft_content.json`, one segment per shot, microsecond timing; atomic writes and other projects are not overwritten |
+| CSV shot list and SRT captions | Implemented | `export --csv` writes one row per shot (description fields and caption); `export --srt` writes cues for captioned shots from `in_ms`/`out_ms` and skips uncaptioned ones |
 | Batch queue / shared templates / multi-account | Not implemented (team roadmap) | See Pricing |
 
 ## Platform rules and the subtitle band
@@ -154,7 +155,7 @@ uv run shotsheet rules shots.json --caption-box 88,100,4,96   # out-of-bounds ex
 
 Being explicit about the limitation: v0.2.0 still cannot locate text already burned into the picture. The safe-area check validates `source.caption_box`, the **planned** band this tool would export, not the actual bounding box of text in the source. The rule id is `planned_caption_safe_area` for exactly that reason.
 
-## Jianying export
+## Jianying, CSV and SRT export
 
 ```bash
 # Inspect the plan first: canvas, tracks, timeline/source ranges for each segment; writes nothing
@@ -162,7 +163,12 @@ uv run shotsheet export shots.json --jianying-dir ./jianying --dry-run
 
 # Write the draft directory and embed the source clip path
 uv run shotsheet export shots.json --jianying-dir ./jianying --video demo.mp4
+
+# Also write a CSV shot list and an SRT caption file for the editor
+uv run shotsheet export shots.json --jianying-dir ./jianying --csv shotlist.csv --srt captions.srt
 ```
+
+`--csv` writes a UTF-8 (no BOM) shot list with one row per shot and columns `index,tc_in,tc_out,duration_ms,shot_size,camera,movement,props,scene,caption`; props are joined with `; ` and missing fields are empty. `--srt` builds SRT cues from each shot's `caption` using `in_ms`/`out_ms` in `HH:MM:SS,mmm` form and skips shots without a caption, so a silent clip analysed without `--transcribe` produces an empty SRT. Omitting both flags keeps the previous export behaviour unchanged.
 
 The output is a Jianying draft root:
 

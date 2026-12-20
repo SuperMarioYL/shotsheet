@@ -96,8 +96,8 @@
       "en": "Recorded run"
     },
     "note": {
-      "zh": "下面的命令与输出逐字取自 docs/demo-results.json，记录于 2026-11-18：macOS 27.2 arm64，uv 管理的 Python 3.13 虚拟环境，ffmpeg 9.0.2。输入是一条 60 秒、12 个硬切的合成竖屏片源（540×960、30 fps、无音轨），不是任何真实账号的数据；12 个切点是人为的高对比硬切，真实素材的数量可能不同。这一轮没有使用视觉 Key，所以景别、机位等字段为空。",
-      "en": "The commands and outputs below are copied verbatim from docs/demo-results.json, recorded 2026-11-18 on macOS 27.2 arm64 with a uv-managed Python 3.13 environment and ffmpeg 9.0.2. The input is a synthetic 60-second vertical clip with 12 hard cuts (540×960, 30 fps, no audio track), not data from any real account; the 12 cuts are deliberately high-contrast, so real footage may yield a different count. No vision key was used in this run, so shot size, camera and prop fields are empty."
+      "zh": "下面的命令与输出逐字取自 docs/demo-results.json，记录于 2026-12-21：macOS 27.2 arm64，uv 管理的 Python 3.13 虚拟环境，ffmpeg 9.0.2。输入是一条 60 秒、12 个硬切的合成竖屏片源（540×960、30 fps、无音轨），不是任何真实账号的数据；12 个切点是人为的高对比硬切，真实素材的数量可能不同。这一轮没有使用视觉 Key，所以景别、机位等字段为空。",
+      "en": "The commands and outputs below are copied verbatim from docs/demo-results.json, recorded 2026-12-21 on macOS 27.2 arm64 with a uv-managed Python 3.13 environment and ffmpeg 9.0.2. The input is a synthetic 60-second vertical clip with 12 hard cuts (540×960, 30 fps, no audio track), not data from any real account; the 12 cuts are deliberately high-contrast, so real footage may yield a different count. No vision key was used in this run, so shot size, camera and prop fields are empty."
     },
     "source": "https://github.com/SuperMarioYL/shotsheet/blob/main/docs/demo-results.json",
     "steps": [
@@ -107,13 +107,13 @@
           "en": "Cuts, timecodes, rules"
         },
         "body": {
-          "zh": "analyze 得到 12 镜，首镜 00:00:00:00–00:00:05:00，末镜 00:00:55:00–00:01:00:00；抖音规则集报 1 条 warning（首镜 5.0s 超过 3s 钩子窗口，heuristic 口径），0 条 error。同时写出 3,695 字节的 shots.json 和 7,546 字节的 shots.html。",
-          "en": "analyze finds 12 shots: the first runs 00:00:00:00–00:00:05:00 and the last 00:00:55:00–00:01:00:00. The Douyin rule set reports one warning (shot 1 lasts 5.0s, past the 3s hook window, a heuristic) and zero errors. It writes a 3,695-byte shots.json and a 7,546-byte shots.html."
+          "zh": "analyze 得到 12 镜，首镜 00:00:00:00–00:00:05:00，末镜 00:00:55:00–00:01:00:00；抖音规则集报 1 条 warning（首镜 5.0s 超过 3s 钩子窗口，heuristic 口径），0 条 error。同时写出 3,675 字节的 shots.json 和 7,627 字节的 shots.html。",
+          "en": "analyze finds 12 shots: the first runs 00:00:00:00–00:00:05:00 and the last 00:00:55:00–00:01:00:00. The Douyin rule set reports one warning (shot 1 lasts 5.0s, past the 3s hook window, a heuristic) and zero errors. It writes a 3,675-byte shots.json and a 7,627-byte shots.html."
         },
         "image": "/assets/demo-analyze-light.svg",
         "imageDark": "/assets/demo-analyze-dark.svg",
         "command": "uv run shotsheet analyze demo-run/demo.mp4 --platform douyin -o demo-run/shots.json --html demo-run/shots.html",
-        "output": "12 shots -> demo-run/shots.json (sheet: demo-run/shots.html); rules: 1 finding(s), 0 error(s)"
+        "output": "12 shots -> demo-run/shots.json (sheet: demo-run/shots.html)\nrules: 1 finding(s), 0 error(s) — see the sheet"
       },
       {
         "label": {
@@ -127,7 +127,7 @@
         "image": "/assets/demo-plan-light.svg",
         "imageDark": "/assets/demo-plan-dark.svg",
         "command": "uv run shotsheet export demo-run/shots.json --jianying-dir demo-run/jianying --draft-name demo-teardown --dry-run",
-        "output": "canvas 1080x1920 (9:16), 00:01:00.000 total; video track: 12 segment(s); text track: 0 segment(s)"
+        "output": "demo-run/jianying/\n  root_meta_info.json\n  demo-teardown/\n    draft_content.json\n    draft_meta_info.json\n\ncanvas 1080x1920 (9:16), 00:01:00.000 total, platform douyin\nvideo track: 12 segment(s)\n  #01 00:00:00.000 -> 00:00:05.000  source 00:00:00.000  (00:00:05.000)\n  #02 00:00:05.000 -> 00:00:10.000  source 00:00:05.000  (00:00:05.000)\n  #03 00:00:10.000 -> 00:00:15.000  source 00:00:10.000  (00:00:05.000)\n  #04 00:00:15.000 -> 00:00:20.000  source 00:00:15.000  (00:00:05.000)\n  #05 00:00:20.000 -> 00:00:25.000  source 00:00:20.000  (00:00:05.000)\n  #06 00:00:25.000 -> 00:00:30.000  source 00:00:25.000  (00:00:05.000)\n  #07 00:00:30.000 -> 00:00:35.000  source 00:00:30.000  (00:00:05.000)\n  #08 00:00:35.000 -> 00:00:40.000  source 00:00:35.000  (00:00:05.000)\n  #09 00:00:40.000 -> 00:00:45.000  source 00:00:40.000  (00:00:05.000)\n  #10 00:00:45.000 -> 00:00:50.000  source 00:00:45.000  (00:00:05.000)\n  #11 00:00:50.000 -> 00:00:55.000  source 00:00:50.000  (00:00:05.000)\n  #12 00:00:55.000 -> 00:01:00.000  source 00:00:55.000  (00:00:05.000)\ntext track: 0 segment(s)"
       },
       {
         "label": {
@@ -135,13 +135,13 @@
           "en": "Write the plaintext draft"
         },
         "body": {
-          "zh": "正式导出写出 12 个视频段、0 个文字段，draft root 是 demo-run/jianying，工程目录是 demo-teardown：root_meta_info.json 1,162 字节，draft_content.json 25,004 字节，draft_meta_info.json 2,066 字节，时间线 60,000,000 µs。格式是剪映专业版 5.x/6.x 的明文 draft_content.json；10.1 的加密 draft_info.json 不写也不解密，本次也没有在运行中的剪映里实测导入。",
-          "en": "The real export writes 12 video segments and 0 text segments under the demo-run/jianying draft root, with a project folder named demo-teardown: root_meta_info.json is 1,162 bytes, draft_content.json 25,004 bytes and draft_meta_info.json 2,066 bytes, with a 60,000,000 µs timeline. The format is the plaintext draft_content.json read by Jianying Professional 5.x/6.x; 10.1's encrypted draft_info.json is neither written nor decrypted, and this export was not live-imported into a running editor."
+          "zh": "正式导出写出 12 个视频段、0 个文字段，draft root 是 demo-run/jianying，工程目录是 demo-teardown：root_meta_info.json 1,147 字节，draft_content.json 24,994 字节，draft_meta_info.json 2,056 字节，时间线 60,000,000 µs。格式是剪映专业版 5.x/6.x 的明文 draft_content.json；10.1 的加密 draft_info.json 不写也不解密，本次也没有在运行中的剪映里实测导入。",
+          "en": "The real export writes 12 video segments and 0 text segments under the demo-run/jianying draft root, with a project folder named demo-teardown: root_meta_info.json is 1,147 bytes, draft_content.json 24,994 bytes and draft_meta_info.json 2,056 bytes, with a 60,000,000 µs timeline. The format is the plaintext draft_content.json read by Jianying Professional 5.x/6.x; 10.1's encrypted draft_info.json is neither written nor decrypted, and this export was not live-imported into a running editor."
         },
         "image": "/assets/demo-draft-light.svg",
         "imageDark": "/assets/demo-draft-dark.svg",
         "command": "uv run shotsheet export demo-run/shots.json --jianying-dir demo-run/jianying --video demo-run/demo.mp4 --draft-name demo-teardown",
-        "output": "12 video + 0 text segment(s) -> demo-run/jianying/demo-teardown (draft root: demo-run/jianying); plaintext draft_content.json for 剪映专业版 5.x/6.x; 10.1 uses encrypted draft_info.json"
+        "output": "12 video + 0 text segment(s) -> demo-run/jianying/demo-teardown (draft root: demo-run/jianying)\nplaintext draft_content.json for 剪映专业版 5.x/6.x; 10.1 uses encrypted draft_info.json"
       }
     ]
   },
@@ -206,8 +206,8 @@
       "en": "The Jianying export targets plaintext draft_content.json only (version 360000 / new_version 75.0.0, the format read by 5.x/6.x). Jianying 10.1 stores its timeline in an encrypted draft_info.json, which this tool neither writes nor decrypts; the live-import and per-cut <200 ms acceptance checks are therefore UNVERIFIED, and this export was never imported into a running editor."
     },
     {
-      "zh": "v0.1 只接受本地文件，不下载抖音、小红书或视频号链接，也不处理与平台下载相关的合规问题。",
-      "en": "v0.1 accepts local files only. It does not download Douyin, Xiaohongshu or Channels URLs and does not address the compliance questions that come with platform downloads."
+      "zh": "v0.2.0 只接受本地文件，不下载抖音、小红书或视频号链接，也不处理与平台下载相关的合规问题。",
+      "en": "v0.2.0 accepts local files only. It does not download Douyin, Xiaohongshu or Channels URLs and does not address the compliance questions that come with platform downloads."
     },
     {
       "zh": "无法定位已经烧进画面里的字幕。字幕安全区校验的是 source.caption_box 这块计划字幕区，规则 id 写成 planned_caption_safe_area 就是这个原因。",
@@ -218,8 +218,8 @@
       "en": "The opening-hook window and subtitle safe areas are community-observed heuristics, marked heuristic in the YAML; duration limits come from public platform policy pages, but the publishing page remains authoritative at upload time. A platform change means editing the YAML."
     },
     {
-      "zh": "v0.1 没有批量队列、共享模板库、多账号并行或托管上传；它的边界是本地文件进、可拍物料出。",
-      "en": "v0.1 has no batch queue, shared template library, multi-account parallelism or hosted upload; its boundary is local file in, shootable material out."
+      "zh": "v0.2.0 没有批量队列、共享模板库、多账号并行或托管上传；它的边界是本地文件进、可拍物料出。",
+      "en": "v0.2.0 has no batch queue, shared template library, multi-account parallelism or hosted upload; its boundary is local file in, shootable material out."
     }
   ],
   "scene": {

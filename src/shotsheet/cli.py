@@ -18,6 +18,7 @@ from shotsheet.pipeline.describe import (
     vision_coverage,
 )
 from shotsheet.pipeline.rules import RulesError, Violation, apply_platform_rules
+from shotsheet.render.exports import render_captions_srt, render_shotlist_csv
 from shotsheet.render.jianying import (
     describe_draft_plan,
     export_jianying_draft,
@@ -356,6 +357,14 @@ def export(
         bool,
         typer.Option("--dry-run", help="Print the planned track/segment tree; write nothing."),
     ] = False,
+    csv_path: Annotated[
+        Path | None,
+        typer.Option("--csv", help="Also write a UTF-8 CSV shot list (one row per shot)."),
+    ] = None,
+    srt_path: Annotated[
+        Path | None,
+        typer.Option("--srt", help="Also write an SRT caption file from the shots' captions."),
+    ] = None,
 ) -> None:
     """Export a shot sheet as a 剪映专业版 draft project folder.
 
@@ -370,6 +379,10 @@ def export(
             typer.echo(describe_draft_plan(plan, jianying_dir))
             return
         result = export_jianying_draft(sheet, jianying_dir, draft_name=draft_name, video_path=video)
+        if csv_path is not None:
+            _write_text(csv_path, render_shotlist_csv(sheet))
+        if srt_path is not None:
+            _write_text(srt_path, render_captions_srt(sheet))
     except (AnalyzeError, ValueError, OSError) as exc:
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
@@ -381,6 +394,10 @@ def export(
     typer.echo(
         "plaintext draft_content.json for 剪映专业版 5.x/6.x; 10.1 uses encrypted draft_info.json"
     )
+    if csv_path is not None:
+        typer.echo(f"csv -> {csv_path}")
+    if srt_path is not None:
+        typer.echo(f"srt -> {srt_path}")
 
 
 @app.command()
@@ -426,6 +443,11 @@ def _write_sheet(
     output.write_text(sheet.model_dump_json(indent=2) + "\n", encoding="utf-8")
     html_path.write_text(render_shotlist_html(sheet, violations), encoding="utf-8")
     return html_path
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def _echo_rule_summary(violations: Sequence[Violation]) -> None:
