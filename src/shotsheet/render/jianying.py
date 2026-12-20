@@ -809,11 +809,7 @@ def _guard_existing_draft(project_dir: Path, content_path: Path, draft_id: str) 
 
     # A previous interrupted write may have left only a truncated or empty
     # draft_content.json; allow a retry to replace that file.
-    if (
-        len(files) == 1
-        and files[0] == content_path
-        and _is_unreadable_json(content_path)
-    ):
+    if len(files) == 1 and files[0] == content_path and _is_unreadable_json(content_path):
         return
     raise ValueError(
         f"{project_dir} already contains a different draft; choose another --draft-name"

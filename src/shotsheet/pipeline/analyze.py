@@ -239,9 +239,7 @@ def _frame_num(timecode: Any) -> int:
     if frame_num is None:
         get_frames = getattr(timecode, "get_frames", None)
         if not callable(get_frames):
-            raise AnalyzeError(
-                f"could not read a frame number from {type(timecode).__name__}"
-            )
+            raise AnalyzeError(f"could not read a frame number from {type(timecode).__name__}")
         frame_num = get_frames()
     try:
         return int(frame_num)

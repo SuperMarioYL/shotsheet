@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from shotsheet.cli import app
-from shotsheet.pipeline.analyze import AnalyzeError
+from shotsheet.pipeline.analyze import AnalyzeError, analyze_video
 from shotsheet.pipeline.describe import (
     DEFAULT_PROVIDER,
     PROVIDERS,
+    _extract_frames,
     describe_sheet,
     get_provider,
     has_api_key,
@@ -249,3 +252,186 @@ def test_cli_reports_vision_coverage_and_warns_below_full(
     message = result.output + result.stderr
     assert "vision coverage: 1/2 shots" in message
     assert "warning:" in message
+
+
+def _make_color_clip(ffmpeg: str, path: Path, segments: list[tuple[str, float]]) -> Path:
+    sources: list[str] = []
+    for colour, duration in segments:
+        sources += ["-f", "lavfi", "-i", f"color=c={colour}:s=160x120:r=30:d={duration}"]
+    labels = "".join(f"[{index}:v]" for index in range(len(segments)))
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            *sources,
+            "-filter_complex",
+            f"{labels}concat=n={len(segments)}:v=1:a=0",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+@pytest.fixture(scope="module")
+def ffmpeg_bin() -> str:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is not installed")
+    return ffmpeg
+
+
+@pytest.fixture(scope="module")
+def shorttail_clip(tmp_path_factory: pytest.TempPathFactory, ffmpeg_bin: str) -> Path:
+    """1 s red, 1 s blue and a 0.1 s (3-frame) green final shot at 30 fps."""
+    return _make_color_clip(
+        ffmpeg_bin,
+        tmp_path_factory.mktemp("shorttail") / "shorttail.mp4",
+        [("red", 1), ("blue", 1), ("green", 0.1)],
+    )
+
+
+@pytest.fixture(scope="module")
+def mid3_clip(tmp_path_factory: pytest.TempPathFactory, ffmpeg_bin: str) -> Path:
+    """1 s red, 0.1 s blue, 1 s green: the 3-frame blue shot is in the middle."""
+    return _make_color_clip(
+        ffmpeg_bin,
+        tmp_path_factory.mktemp("mid3") / "mid3.mp4",
+        [("red", 1), ("blue", 0.1), ("green", 1)],
+    )
+
+
+@pytest.fixture(scope="module")
+def control_clip(tmp_path_factory: pytest.TempPathFactory, ffmpeg_bin: str) -> Path:
+    """Three 1-second shots (red, blue, green), all long enough for three samples."""
+    return _make_color_clip(
+        ffmpeg_bin,
+        tmp_path_factory.mktemp("control") / "control.mp4",
+        [("red", 1), ("blue", 1), ("green", 1)],
+    )
+
+
+def _probe_colour(ffmpeg: str, jpeg: bytes, tmp_path: Path) -> str:
+    frame_path = tmp_path / "probe.jpg"
+    frame_path.write_bytes(jpeg)
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(frame_path),
+            "-vf",
+            "scale=1:1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    red, green, blue = result.stdout[:3]
+    if red > green + 50 and red > blue + 50:
+        return "red"
+    if blue > red + 50 and blue > green + 50:
+        return "blue"
+    if green > red + 50 and green > blue + 50:
+        return "green"
+    raise AssertionError(f"unexpected colour {(red, green, blue)}")
+
+
+def test_short_final_shot_samples_stay_inside_the_shot(
+    shorttail_clip: Path, ffmpeg_bin: str, tmp_path: Path
+) -> None:
+    sheet = analyze_video(shorttail_clip)
+
+    assert len(sheet.shots) == 3
+    last = sheet.shots[-1]
+    assert (last.tc_in, last.tc_out, last.duration_ms) == (
+        "00:00:02:00",
+        "00:00:02:03",
+        100,
+    )
+    for shot, colour in zip(sheet.shots, ("red", "blue", "green"), strict=True):
+        frames = _extract_frames(ffmpeg_bin, shorttail_clip, shot, sheet.source.fps)
+        assert len(frames) == 3
+        assert [_probe_colour(ffmpeg_bin, frame, tmp_path) for frame in frames] == [colour] * 3
+
+
+def test_three_frame_middle_shot_samples_only_its_own_frames(
+    mid3_clip: Path, ffmpeg_bin: str, tmp_path: Path
+) -> None:
+    shots = [
+        Shot(index=0, tc_in="00:00:00:00", tc_out="00:00:01:00", duration_ms=1000),
+        Shot(index=1, tc_in="00:00:01:00", tc_out="00:00:01:03", duration_ms=100),
+        Shot(index=2, tc_in="00:00:01:03", tc_out="00:00:02:03", duration_ms=1000),
+    ]
+
+    for shot, colour in zip(shots, ("red", "blue", "green"), strict=True):
+        frames = _extract_frames(ffmpeg_bin, mid3_clip, shot, 30.0)
+        assert [_probe_colour(ffmpeg_bin, frame, tmp_path) for frame in frames] == [colour] * 3
+
+
+def test_control_shots_each_sample_their_own_colour(
+    control_clip: Path, ffmpeg_bin: str, tmp_path: Path
+) -> None:
+    sheet = analyze_video(control_clip)
+
+    assert len(sheet.shots) == 3
+    for shot, colour in zip(sheet.shots, ("red", "blue", "green"), strict=True):
+        frames = _extract_frames(ffmpeg_bin, control_clip, shot, sheet.source.fps)
+        assert [_probe_colour(ffmpeg_bin, frame, tmp_path) for frame in frames] == [colour] * 3
+
+
+def test_describe_sheet_completes_on_a_short_final_shot(
+    shorttail_clip: Path, ffmpeg_bin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from shotsheet.pipeline import describe as describe_module
+
+    reply = (
+        '{"shot_size":"特写","camera":"固定","movement":"无",'
+        '"props":["色块"],"scene":"纯色测试画面"}'
+    )
+
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def json(self) -> dict:
+            return {"choices": [{"message": {"content": reply}}]}
+
+    class FakeClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def post(self, *args: object, **kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+    sheet = analyze_video(shorttail_clip)
+    monkeypatch.setattr(describe_module.shutil, "which", lambda name: ffmpeg_bin)
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+
+    described = describe_sheet(sheet, shorttail_clip, api_key="dummy", concurrency=1)
+
+    assert len(described.shots) == 3
+    assert all(shot.shot_size is ShotSize.CLOSE_UP for shot in described.shots)
+    assert all(shot.camera is Camera.STATIC for shot in described.shots)
+    assert all(shot.movement is Movement.NONE for shot in described.shots)
+    assert all(shot.scene == "纯色测试画面" for shot in described.shots)

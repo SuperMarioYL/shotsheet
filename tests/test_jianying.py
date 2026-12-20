@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -315,3 +317,221 @@ def test_cli_export_rejects_a_bad_sheet(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "not a shot sheet" in result.output
+
+
+@contextmanager
+def _file_size_limit(limit: int) -> Iterator[None]:
+    try:
+        import resource
+    except ImportError:
+        pytest.skip("RLIMIT_FSIZE is not available on this platform")
+    if not hasattr(resource, "RLIMIT_FSIZE"):
+        pytest.skip("RLIMIT_FSIZE is not available on this platform")
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_failed_reexport_keeps_existing_content_and_retry_succeeds(tmp_path: Path) -> None:
+    export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+    content_path = tmp_path / "demo" / "draft_content.json"
+    original = content_path.read_bytes()
+
+    with _file_size_limit(50):
+        with pytest.raises(OSError):
+            export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+
+    assert content_path.read_bytes() == original
+    assert _load(content_path)["version"] == DRAFT_VERSION
+    assert [path for path in tmp_path.rglob("*.tmp")] == []
+
+    export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+    assert content_path.read_bytes() == original
+
+
+def test_failed_root_meta_write_keeps_existing_entries_and_allows_later_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shotsheet.render import jianying as jianying_module
+
+    root_meta = tmp_path / "root_meta_info.json"
+    root_meta.write_text(
+        json.dumps(
+            {
+                "all_draft_store": [
+                    {
+                        "draft_id": "other",
+                        "draft_name": "other",
+                        "draft_fold_path": str((tmp_path / "other").resolve()),
+                    }
+                ],
+                "draft_ids": ["other"],
+                "root_path": "/keep/this",
+            }
+        ),
+        encoding="utf-8",
+    )
+    export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+    before = root_meta.read_bytes()
+    first = _load(root_meta)
+    assert sorted(entry["draft_name"] for entry in first["all_draft_store"]) == ["demo", "other"]
+    assert len(first["draft_ids"]) == 2
+
+    original_write = jianying_module._write_json
+
+    def fail_root_meta(path: Path, payload: dict[str, object]) -> None:
+        if path.name == "root_meta_info.json":
+            raise OSError(27, "File too large")
+        original_write(path, payload)
+
+    monkeypatch.setattr(jianying_module, "_write_json", fail_root_meta)
+    with pytest.raises(OSError):
+        export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+
+    assert root_meta.read_bytes() == before
+    after = _load(root_meta)
+    assert sorted(entry["draft_name"] for entry in after["all_draft_store"]) == ["demo", "other"]
+    assert len(after["draft_ids"]) == 2
+    assert [path for path in tmp_path.rglob("*.tmp")] == []
+
+    monkeypatch.setattr(jianying_module, "_write_json", original_write)
+    other = _sheet().model_copy(
+        update={"source": _sheet().source.model_copy(update={"file": "later.mp4"})}
+    )
+    export_jianying_draft(other, tmp_path, draft_name="later")
+    later = _load(root_meta)
+    assert sorted(entry["draft_name"] for entry in later["all_draft_store"]) == [
+        "demo",
+        "later",
+        "other",
+    ]
+    assert len(later["draft_ids"]) == 3
+
+
+def test_truncated_draft_content_allows_retry(tmp_path: Path) -> None:
+    project = tmp_path / "demo"
+    project.mkdir()
+    content_path = project / "draft_content.json"
+    content_path.write_text('{"id": "trunc', encoding="utf-8")
+
+    result = export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+
+    assert result.content_path == content_path
+    assert _load(content_path)["version"] == DRAFT_VERSION
+
+
+def test_different_captions_with_same_timing_cannot_overwrite(tmp_path: Path) -> None:
+    sheet_a = _sheet()
+    sheet_b = sheet_a.model_copy(
+        update={
+            "shots": [
+                shot.model_copy(
+                    update={"caption": Caption(text=f"B-shot{index}", in_ms=100, out_ms=900)}
+                )
+                for index, shot in enumerate(sheet_a.shots)
+            ]
+        }
+    )
+    export_jianying_draft(sheet_a, tmp_path, draft_name="demo")
+    content_path = tmp_path / "demo" / "draft_content.json"
+    before = content_path.read_bytes()
+
+    with pytest.raises(ValueError, match="different draft"):
+        export_jianying_draft(sheet_b, tmp_path, draft_name="demo")
+
+    assert content_path.read_bytes() == before
+
+
+def test_different_material_path_cannot_overwrite(tmp_path: Path) -> None:
+    export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+    content_path = tmp_path / "demo" / "draft_content.json"
+    meta_path = tmp_path / "demo" / "draft_meta_info.json"
+    content_before = content_path.read_bytes()
+    meta_before = meta_path.read_bytes()
+
+    with pytest.raises(ValueError, match="different draft"):
+        export_jianying_draft(_sheet(), tmp_path, draft_name="demo", video_path="/other/demo.mp4")
+
+    assert content_path.read_bytes() == content_before
+    assert meta_path.read_bytes() == meta_before
+
+
+def test_existing_non_plaintext_project_folder_is_not_overwritten(tmp_path: Path) -> None:
+    project = tmp_path / "demo-douyin-9x16"
+    project.mkdir()
+    (project / "draft_info.json").write_text("ENCRYPTED-10.1-TIMELINE", encoding="utf-8")
+    (project / "draft_meta_info.json").write_text(
+        json.dumps({"draft_id": "old-other-draft-id", "draft_name": "old"}),
+        encoding="utf-8",
+    )
+    before = _snapshot(tmp_path)
+
+    with pytest.raises(ValueError, match="different draft"):
+        export_jianying_draft(_sheet(), tmp_path)
+
+    assert _snapshot(tmp_path) == before
+    assert not (project / "draft_content.json").exists()
+    assert not (tmp_path / "root_meta_info.json").exists()
+
+
+def test_existing_plaintext_project_with_different_id_is_refused(tmp_path: Path) -> None:
+    project = tmp_path / "demo"
+    project.mkdir()
+    (project / "draft_content.json").write_text(
+        json.dumps({"id": "old-other-draft-id"}), encoding="utf-8"
+    )
+    before = _snapshot(tmp_path)
+
+    with pytest.raises(
+        ValueError, match="already contains a different draft; choose another --draft-name"
+    ):
+        export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+
+    assert _snapshot(tmp_path) == before
+
+
+def test_root_meta_conflict_for_same_folder_is_refused(tmp_path: Path) -> None:
+    root_meta = tmp_path / "root_meta_info.json"
+    root_meta.write_text(
+        json.dumps(
+            {
+                "all_draft_store": [
+                    {
+                        "draft_id": "old-other-draft-id",
+                        "draft_name": "demo",
+                        "draft_fold_path": str((tmp_path / "demo").resolve()),
+                    }
+                ],
+                "draft_ids": ["old-other-draft-id"],
+                "root_path": str(tmp_path.resolve()),
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = _snapshot(tmp_path)
+
+    with pytest.raises(ValueError, match="different draft"):
+        export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+
+    assert _snapshot(tmp_path) == before
+    assert not (tmp_path / "demo").exists()
+
+
+def test_root_meta_has_no_duplicate_entries_for_the_same_folder(tmp_path: Path) -> None:
+    export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+    export_jianying_draft(_sheet(), tmp_path, draft_name="demo")
+
+    data = _load(tmp_path / "root_meta_info.json")
+    assert len(data["all_draft_store"]) == 1
+    assert data["draft_ids"] == [data["all_draft_store"][0]["draft_id"]]
