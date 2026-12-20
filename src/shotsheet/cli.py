@@ -54,7 +54,7 @@ def analyze(
             dir_okay=False,
             readable=True,
             resolve_path=True,
-            help="Local video file (v0.1 does not download platform URLs).",
+            help="Local video file (v0.2.0 does not download platform URLs).",
         ),
     ],
     output: Annotated[

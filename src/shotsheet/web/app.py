@@ -10,9 +10,11 @@ Two write paths matter for m2:
   scratch ``shots.json``.
 - ``POST /sheet/open`` loads an existing ``shots.json`` and points the editor at
   that file. ``PUT /sheet`` validates a complete sheet with the pydantic
-  contract, re-runs the platform rules, and writes it back to the current file:
-  the opened sheet when there is one, otherwise the scratch file. The web page
-  calls it whenever an inline cell changes, so edits are saved immediately.
+  contract, re-runs the platform rules, and writes it back to the file named by
+  the request's ``sheet_path``: the opened sheet when there is one, otherwise
+  the scratch file. A stale ``sheet_path`` (another tab or analysis moved the
+  target) returns 409 without touching either file. The web page calls it
+  whenever an inline cell changes, so edits are saved immediately.
 
 An API key pasted into the page travels only in the request body; the server
 uses it for that call and never writes or echoes it.
@@ -28,6 +30,7 @@ import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated
+from warnings import catch_warnings, simplefilter
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -56,6 +59,19 @@ app = FastAPI(
 )
 
 
+class SheetTargetMismatch(RuntimeError):
+    """A save named a target that is no longer the sheet this server edits."""
+
+    def __init__(self, requested: str | None, current: Path) -> None:
+        self.requested = requested
+        self.current = current
+        shown = requested or "未提供"
+        super().__init__(
+            f"分镜表目标已切换为 {current}，与请求携带的 sheet_path（{shown}）不一致；"
+            "请重新打开或分析后再保存。"
+        )
+
+
 class SheetStore:
     """The one sheet the local page edits, persisted as JSON on disk.
 
@@ -63,35 +79,57 @@ class SheetStore:
     at an existing sheet the user chose, so ``PUT /sheet`` writes edits back to
     that file. A new analysis always returns to a fresh temporary file, which
     keeps an opened user sheet from being overwritten by an unrelated run.
+
+    A save must name the target it was editing. If another tab or a concurrent
+    analysis has moved the store to a different file in the meantime, the save
+    is refused instead of writing into the wrong sheet.
     """
 
     def __init__(self) -> None:
         self._dir = tempfile.TemporaryDirectory(prefix="shotsheet-sheets-")
-        self._temp_path = Path(self._dir.name) / "shots.json"
+        self._temp_path = Path(self._dir.name).resolve() / "shots.json"
         self._path = self._temp_path
         self._lock = threading.Lock()
 
     @property
     def path(self) -> Path:
-        return self._path
+        with self._lock:
+            return self._path
 
     def reset(self) -> None:
         """Return to the scratch file used for fresh analysis results."""
         with self._lock:
             self._path = self._temp_path
 
-    def open(self, path: Path) -> None:
+    def open(self, path: Path) -> Path:
         """Edit PATH from now on; the caller has already validated it."""
         with self._lock:
             self._path = path
+        return path
 
-    def save(self, sheet: ShotSheet) -> None:
+    def save(self, sheet: ShotSheet, sheet_path: str | None) -> Path:
         payload = sheet.model_dump_json(indent=2) + "\n"
         with self._lock:
             target = self._path
-            temporary = target.with_name(target.name + ".tmp")
-            temporary.write_text(payload, encoding="utf-8")
-            os.replace(temporary, target)
+            if sheet_path is None or Path(sheet_path).expanduser().resolve() != target.resolve():
+                raise SheetTargetMismatch(sheet_path, target)
+            self._write_locked(target, payload)
+            return target
+
+    def save_new_analysis(self, sheet: ShotSheet) -> Path:
+        """Point at the scratch file and write a fresh analysis in one lock."""
+        payload = sheet.model_dump_json(indent=2) + "\n"
+        with self._lock:
+            target = self._temp_path
+            self._path = target
+            self._write_locked(target, payload)
+            return target
+
+    @staticmethod
+    def _write_locked(target: Path, payload: str) -> None:
+        temporary = target.with_name(target.name + ".tmp")
+        temporary.write_text(payload, encoding="utf-8")
+        os.replace(temporary, target)
 
 
 SHEET_STORE = SheetStore()
@@ -142,8 +180,8 @@ def open_sheet(
     except RulesError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    SHEET_STORE.open(path.resolve())
-    return JSONResponse(_payload(report, warnings=[]))
+    opened = SHEET_STORE.open(path.resolve())
+    return JSONResponse(_payload(report, warnings=[], sheet_path=opened))
 
 
 @app.post("/analyze")
@@ -178,11 +216,16 @@ async def analyze_clip(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     initial_warnings: list[str] = []
-    if not vision_enabled and not key:
-        initial_warnings.append(
-            f"未设置 {provider_config.api_key_env}，本次没有视觉描述；"
-            "景别、机位、运镜、道具、场景保持为空。"
-        )
+    if not vision_enabled:
+        if key:
+            initial_warnings.append(
+                "本次未开启视觉描述：没有视觉描述，景别、机位、运镜、道具、场景保持为空。"
+            )
+        else:
+            initial_warnings.append(
+                f"未设置 {provider_config.api_key_env}，本次没有视觉描述；"
+                "景别、机位、运镜、道具、场景保持为空。"
+            )
 
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     if file is not None:
@@ -231,8 +274,17 @@ async def analyze_clip(
 
 
 @app.put("/sheet")
-def put_sheet(body: Annotated[dict, Body(description="完整 ShotSheet JSON")]) -> JSONResponse:
+def put_sheet(
+    body: Annotated[dict, Body(description="完整 ShotSheet JSON 与 sheet_path")],
+) -> JSONResponse:
     """Validate and persist an edited sheet, then return refreshed verdicts."""
+    requested_path = body.get("sheet_path")
+    if not isinstance(requested_path, str) or not requested_path.strip():
+        raise HTTPException(
+            status_code=409,
+            detail="缺少 sheet_path：请先打开或分析一份分镜表，再保存改动。",
+        )
+
     try:
         sheet = ShotSheet.model_validate(body)
     except ValidationError as exc:
@@ -248,10 +300,12 @@ def put_sheet(body: Annotated[dict, Body(description="完整 ShotSheet JSON")]) 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
-        SHEET_STORE.save(report.sheet)
+        saved = SHEET_STORE.save(report.sheet, requested_path)
+    except SheetTargetMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"无法写入 {SHEET_STORE.path}：{exc}") from exc
-    return JSONResponse(_payload(report, warnings=[]))
+    return JSONResponse(_payload(report, warnings=[], sheet_path=saved))
 
 
 def _analyse(
@@ -270,7 +324,10 @@ def _analyse(
     try:
         if on_stage is not None:
             on_stage("切分镜头与转写…")
-        sheet = analyze_video(video, platform=platform, transcribe=transcribe)
+        with catch_warnings(record=True) as caught:
+            simplefilter("always")
+            sheet = analyze_video(video, platform=platform, transcribe=transcribe)
+        warnings.extend(str(item.message) for item in caught)
         if vision:
             if on_stage is not None:
                 on_stage(f"视觉描述（{len(sheet.shots)} 镜）…")
@@ -298,18 +355,17 @@ def _analyse(
 
     # A new analysis is a scratch result: never overwrite a sheet the user
     # explicitly opened for editing.
-    SHEET_STORE.reset()
-    SHEET_STORE.save(report.sheet)
-    return _payload(report, warnings)
+    sheet_path = SHEET_STORE.save_new_analysis(report.sheet)
+    return _payload(report, warnings, sheet_path=sheet_path)
 
 
-def _payload(report: RuleReport, warnings: list[str]) -> dict[str, object]:
+def _payload(report: RuleReport, warnings: list[str], *, sheet_path: Path) -> dict[str, object]:
     return {
         "sheet": report.sheet.model_dump(mode="json"),
         "violations": [violation.as_dict() for violation in report.violations],
         "warnings": warnings,
         "table_html": render_shot_table(report.sheet, report.violations, editable=True),
-        "sheet_path": str(SHEET_STORE.path),
+        "sheet_path": str(sheet_path),
     }
 
 

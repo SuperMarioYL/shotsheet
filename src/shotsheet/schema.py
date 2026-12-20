@@ -94,7 +94,7 @@ class CaptionBox(BaseModel):
     """The subtitle band this tool plans to place, in absolute frame percentages.
 
     This is the rectangle the exporter would use, not a box read from the source
-    video: v0.1 cannot locate text already burned into the picture. The default
+    video: v0.2.0 cannot locate text already burned into the picture. The default
     is a conservative product choice, not a platform specification -- an 8%-tall
     band from 72% to 80% of frame height, with 6% left and 12% right margins.
     That rectangle stays inside the UI margins of all three shipped profiles

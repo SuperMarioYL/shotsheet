@@ -1,7 +1,7 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "recorded_at": "2026-11-18",
-  "note": "The demo-run/ paths were scratch paths and were removed after recording; substitute your own output directory when rerunning the commands.",
+  "note": "The demo-run/ paths were scratch paths and were removed after recording; substitute your own output directory when rerunning the commands. The recorded commands, 12-shot count and 60,000,000 µs timeline were re-run against v0.2.0 and are unchanged; byte sizes depend on the temporary paths and generated scene frames used at recording time.",
   "environment": {
     "os": "macOS 27.2 arm64",
     "python": "3.13 (uv-managed venv; package requires >=3.11)",
@@ -108,24 +108,24 @@
     },
     "gif": {
       "path": "assets/demo/teardown-60s.gif",
-      "bytes": 1199821,
+      "bytes": 1168861,
       "width": 720,
       "height": 1280,
       "duration_s": 16.01,
-      "frames": 128,
-      "description": "A montage built from the real 60s clip, the generated shotlist.html, the actual dry-run output, and the written draft tree. It is an artifact montage assembled with ffmpeg and ImageMagick, not a screen recording.",
+      "frames": 93,
+      "description": "A montage built from the real 60s clip, the generated shotlist.html, the actual dry-run output, and the written draft tree. It is an artifact montage assembled with ffmpeg and ImageMagick, with the v0.2.0 caption labels updated using Pillow and gifsicle; it is not a screen recording. The closing card and draft step carry the v0.2.0 labels for the corrected web warnings, atomic Jianying writes and overwrite guard.",
       "composition": [
-        "0.0-2.5s: the synthetic 60s clip played at 24x with a step label",
-        "2.5-5.5s: a crop of the generated shotlist.html (shots 1-7)",
-        "5.5-8.0s: a crop of the same sheet's rule column showing the hook warning",
-        "8.0-11.0s: the actual `export --dry-run` track/segment tree",
-        "11.0-14.0s: the written draft directory tree and JSON header fields",
-        "14.0-16.0s: closing card"
+        "0.0-2.5s: the synthetic 60s clip played at 24x; label `1 · 拖入本地视频 demo.mp4` with `60 s · 12 个硬切 · 540×960 · 30 fps`",
+        "2.5-5.5s: a crop of the generated shotlist.html (shots 1-7); label `2 · 分镜表：12 镜 · 60.00 s` / `真实 analyze 输出 · shotlist.html`",
+        "5.5-8.0s: a crop of the same sheet's rule column showing the hook warning; label `3 · 平台规则：开场钩子越界` / `抖音前 3 s 钩子窗口（社区 heuristic 口径）`",
+        "8.0-11.0s: the actual `export --dry-run` track/segment tree; label `4 · 导出计划：12 个视频段` / `shotsheet export --dry-run`",
+        "11.0-14.0s: the written draft directory tree and JSON header fields; label `5 · 剪映 draft 目录（真实写入）` / `plaintext · 剪映专业版 5.x/6.x` with the v0.2.0 caption `写入先落临时文件再原子替换；已有其他工程时拒绝覆盖`",
+        "14.0-16.0s: closing card `全流程本地运行` / `v0.2.0 · 12 镜 · 60 s · 12 段`, plus the v0.2.0 fix caption `v0.2.0 修复：网页单镜警告 · 粘贴 Key 自动勾选视觉` / `保存 409 防串写 · 剪映原子写入与覆盖保护`"
       ]
     }
   },
   "verification": {
-    "test_suite": "82 tests",
+    "test_suite": "112 tests",
     "lint": "ruff check . and ruff format --check . pass",
     "jianying_tests": [
       "segment count equals shot count",
@@ -137,11 +137,16 @@
       "rerunning the same export produces byte-identical JSON",
       "no text track when no captions exist",
       "CLI dry-run writes nothing; CLI export writes the root layout",
-      "an existing root_meta_info.json is merged by draft id; a different draft folder is not overwritten"
+      "an existing root_meta_info.json is merged by draft id; a different draft folder is not overwritten",
+      "an injected EFBIG write failure leaves draft_content.json and root_meta_info.json byte-identical and valid, and retry succeeds with no temporary files left",
+      "draft ids include captions, caption box and material path; different captions, material path, non-plaintext project folders and different draft ids are refused"
     ],
     "web_tests": [
       "opening an existing shots.json points PUT /sheet at that file and edits land on disk",
       "a missing path, malformed JSON, or not-a-sheet JSON is rejected with a clear message",
+      "pasting a non-empty API key checks vision; vision=false with a pasted key reports the skip without calling describe_sheet; vision=false without a key keeps the ARK_API_KEY notice",
+      "the single-shot warning is returned in warnings on both the non-stream and stream /analyze paths; two-shot and three-shot clips do not receive it",
+      "PUT /sheet with a stale sheet_path returns 409 and leaves both files byte-identical; a concurrent open during analysis is not overwritten and the response points at the scratch file",
       "the A4 sheet prints 12 shots on one page in headless Chrome"
     ]
   },
@@ -151,7 +156,7 @@
     "The draft's material path is the absolute --video path when supplied. Moving the draft folder requires relinking the clip, which is normal for 剪映 drafts.",
     "The synthetic clip has no audio, so ASR was not run and this recording has no caption text track. Caption segment export is covered by unit tests with hand-authored captions.",
     "Vision fields are empty because no ARK_API_KEY/DASHSCOPE_API_KEY was used. The describe pipeline is covered by offline tests with a mocked provider.",
-    "The input clip is synthetic; scene detection found exactly 12 cuts because the cuts are high-contrast hard cuts. Real footage may produce a different count, and the tool warns when a clip yields a single shot.",
+    "The input clip is synthetic; scene detection found exactly 12 cuts because the cuts are high-contrast hard cuts. Real footage may produce a different count; a clip longer than 3 s that yields one shot is warned about in both the CLI and the web page.",
     "The GIF is a montage of real artifacts, not a screen recording of the web UI.",
     "On macOS, loading scenedetect/PyAV alongside the system libavdevice can print duplicate Objective-C class warnings (objc[...]: Class ... is implemented in both ...). They are harmless library-loading notices, not analysis failures."
   ],

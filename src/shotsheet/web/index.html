@@ -241,7 +241,7 @@
     <div id="sheet" class="table-wrap"></div>
   </section>
 
-  <footer>v0.1 · 本地运行 · 不需要登录；勾选视觉描述时只发送逐镜抽帧，不发送整段视频。</footer>
+  <footer>v0.2.0 · 本地运行 · 不需要登录；勾选视觉描述时只发送逐镜抽帧，不发送整段视频。</footer>
 </main>
 
 <script>
@@ -301,7 +301,7 @@
       if (available.length && !available.some((provider) => provider.id === providerSelect.value)) {
         providerSelect.value = available[0].id;
       }
-      $("vision").checked = available.length > 0;
+      if (available.length) $("vision").checked = true;
       updateKeyHint();
       if (!available.length) {
         setStatus("未检测到视觉 API Key：可在页面粘贴 Key，或取消勾选视觉描述。");
@@ -347,7 +347,9 @@
 
   keyInput.addEventListener("input", () => {
     // Bind the pasted key to the provider that is selected right now.
-    state.keyFor = keyInput.value.trim() ? providerSelect.value : null;
+    const hasKey = keyInput.value.trim().length > 0;
+    state.keyFor = hasKey ? providerSelect.value : null;
+    if (hasKey) $("vision").checked = true;
   });
   providerSelect.addEventListener("change", () => {
     if (keyInput.value) {
@@ -451,7 +453,7 @@
       const response = await fetch("/sheet", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(next),
+        body: JSON.stringify({ ...next, sheet_path: state.sheetPath }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "保存失败（HTTP " + response.status + "）");
@@ -553,9 +555,10 @@
     }
     if (vision && !key) {
       const entry = providerEntry(provider);
-      if (entry && !entry.available) {
+      if (!entry || !entry.available) {
+        const envName = entry ? entry.api_key_env : "ARK_API_KEY";
         setStatus(
-          "视觉模型需要 " + entry.api_key_env + "：在页面粘贴 Key、设置环境变量，或取消勾选视觉描述。",
+          "视觉模型需要 " + envName + "：在页面粘贴 Key、设置环境变量，或取消勾选视觉描述。",
           "error"
         );
         return;

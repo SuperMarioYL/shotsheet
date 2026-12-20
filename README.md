@@ -13,7 +13,7 @@
   <a href="https://github.com/SuperMarioYL/shotsheet/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/SuperMarioYL/shotsheet/ci.yml?branch=main&style=flat-square&label=tests"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-3DA639?style=flat-square">
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-5EEAD4?style=flat-square">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-5EEAD4?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/local--first-0F766E?style=flat-square">
 </p>
 
@@ -23,7 +23,7 @@
 
 照着一条爆款拍第二条，最费时间的不是“看懂”，而是把视频翻译成可执行的拍摄计划。人工做法是暂停、回拖两秒、再暂停，把机位、景别、道具和每镜停多久记下来；一条 60 秒的片子要 1–2 小时，最后得到的还是一页只有自己看得懂的笔记。
 
-逐镜拆解这件事，[rea-video](https://github.com/JuneYaooo/rea-video) 已经先做成了产品。但它的产物 `VIDEO.md` / `report.html` 是写给 Agent 和开发者看的中间格式；创作者拿到手，仍要自己翻译成摄影能照着拍的分镜表。拉片单补的是这一层执行契约：字段固定、每条带 `tc_in`、平台规则有 id、同一套字段可以沉淀成可复用的 Skill（模板库属于 v0.2 路线，v0.1 未实现）。拆解是别人先做的，我们认；我们多做的是三平台规则、可逐帧对账的时间码，以及剪映工程导出。
+逐镜拆解这件事，[rea-video](https://github.com/JuneYaooo/rea-video) 已经先做成了产品。但它的产物 `VIDEO.md` / `report.html` 是写给 Agent 和开发者看的中间格式；创作者拿到手，仍要自己翻译成摄影能照着拍的分镜表。拉片单补的是这一层执行契约：字段固定、每条带 `tc_in`、平台规则有 id、同一套字段可以沉淀成可复用的 Skill（模板库属于后续路线，当前 v0.2.0 未实现）。拆解是别人先做的，我们认；我们多做的是三平台规则、可逐帧对账的时间码，以及剪映工程导出。
 
 ## 快速开始
 
@@ -55,7 +55,7 @@ uv run shotsheet serve
 # 浏览器访问 http://127.0.0.1:8787
 ```
 
-页面里可以直接改景别、机位、运镜、道具与场景。先用「打开已有 shots.json」载入 `analyze` 生成的文件，改动就会立即写回那个文件，页面同时显示当前写入路径；在页面里直接分析的视频结果则写入一个临时 `shots.json`，路径同样会显示出来。勾选视觉描述需要火山方舟或阿里云百炼的 Key（`ARK_API_KEY` / `DASHSCOPE_API_KEY`），也可以在页面里临时粘贴；不勾选也能只用切镜与规则校验。
+页面里可以直接改景别、机位、运镜、道具与场景。先用「打开已有 shots.json」载入 `analyze` 生成的文件，改动就会立即写回那个文件，页面同时显示当前写入路径；在页面里直接分析的视频结果则写入一个临时 `shots.json`，路径同样会显示出来。每个标签页保存自己最近一次打开或分析得到的 `sheet_path` 并随保存提交：如果另一个标签页或并发分析已经切换了目标，保存返回 409，两个文件都不会被改动。勾选视觉描述需要火山方舟或阿里云百炼的 Key（`ARK_API_KEY` / `DASHSCOPE_API_KEY`），也可以在页面里临时粘贴：粘贴非空 Key 会自动勾选视觉描述；未勾选视觉描述时页面和接口都会明确提示本次已跳过；勾选却没有可用 Key 时不会开始分析。片长超过 3 秒却只检测到 1 镜时，单镜警告会显示在页面提示区。不勾选视觉描述也能只用切镜与规则校验。
 
 ## 演示
 
@@ -80,11 +80,11 @@ uv run shotsheet serve
 
 单进程、单目录、无数据库。每个任务一个临时工作目录，跑完可删。
 
-- `pipeline/analyze.py`：`scenedetect` 找镜头边界，并从视频流读取时长与帧率；可选 `faster-whisper` 转写字幕。
-- `pipeline/describe.py`：用 `ffmpeg` 逐镜抽 3 帧，调用 OpenAI 兼容的视觉接口填景别/机位/运镜/道具/场景，默认豆包，可切通义千问 VL。
+- `pipeline/analyze.py`：`scenedetect` 找镜头边界，并从视频流读取时长与帧率；可选 `faster-whisper` 转写字幕。解码中途失败或时长对象缺少帧数时给出清晰的 `AnalyzeError`（CLI 打印 `error:` 而不是 traceback）；片长超过 3 秒却只有 1 镜时发出警告，网页的 `warnings` 同样会显示它。
+- `pipeline/describe.py`：用 `ffmpeg` 在每一镜自己的 `tc_in`/`tc_out` 帧区间内按 15%/50%/85% 抽 3 帧，调用 OpenAI 兼容的视觉接口填景别/机位/运镜/道具/场景，默认豆包，可切通义千问 VL。短镜头和末尾短镜头只采自己区间内的帧，不会因为抽帧越界中断整轮视觉描述。
 - `pipeline/rules.py`：只读 `rules/cn-platforms.yaml`，校验时长、开场钩子与计划字幕区，不硬编码平台数字。
 - `render/shotlist_html.py`：A4 分镜表，保留时间码、字幕、规则三列；网页内联编辑复用同一份表格标记。
-- `render/jianying.py`：把 `tc_in` / `tc_out` 换算成微秒，生成剪映 draft 工程目录。
+- `render/jianying.py`：把 `tc_in` / `tc_out` 换算成微秒，生成剪映 draft 工程目录。draft id 把平台、画幅、字幕、计划字幕区与素材路径算进哈希；写入先落到同目录临时文件再 `os.replace()` 原子替换，目标目录已有其他工程（包括剪映 10.1 的 `draft_info.json`）或不同 draft id 时拒绝覆盖。
 
 ## 处理流程
 
@@ -129,17 +129,17 @@ ShotSheet
   </picture>
 </p>
 
-| 能力 | v0.1 状态 | 说明 |
+| 能力 | v0.2.0 状态 | 说明 |
 | --- | --- | --- |
-| 本地文件分析 | 已实现 | mp4 / mov / mkv；v0.1 不下载抖音、小红书、视频号链接 |
-| 镜头切分与时间码 | 已实现 | `scenedetect` + 真实帧率换算，`tc_in` 可回查原片 |
+| 本地文件分析 | 已实现 | mp4 / mov / mkv；v0.2.0 不下载抖音、小红书、视频号链接 |
+| 镜头切分与时间码 | 已实现 | `scenedetect` + 真实帧率换算，`tc_in` 可回查原片；单镜结果带警告 |
 | 本地 ASR 字幕 | 已实现 | `--transcribe`，首次会下载 faster-whisper 模型 |
-| 逐镜视觉描述 | 已实现 | 豆包 `doubao-seed-2-1-pro-260915`，可切通义 `qwen3-vl-plus` |
+| 逐镜视觉描述 | 已实现 | 豆包 `doubao-seed-2-1-pro-260915`，可切通义 `qwen3-vl-plus`；每镜只采自己帧区间内的帧 |
 | 三平台规则 | 已实现 | 时长上限、开场钩子、计划字幕区；规则唯一来源是 YAML |
-| 网页内联编辑 | 已实现 | 打开已有 `shots.json` 后改动写回该文件；页面显示当前写入路径，并重新跑规则 |
+| 网页内联编辑 | 已实现 | 打开已有 `shots.json` 后改动写回该文件；粘贴非空 Key 自动勾选视觉，跳过视觉有提示，过期保存返回 409 |
 | A4 分镜表 | 已实现 | `shots.html`，A4 打印版式；12 镜可排在一页 |
-| 剪映 draft 导出 | 已实现 | 明文 `draft_content.json`，每镜一段，微秒时间码 |
-| 批量队列 / 共享模板 / 多账号 | 未实现（v0.2 路线） | 见「付费」 |
+| 剪映 draft 导出 | 已实现 | 明文 `draft_content.json`，每镜一段，微秒时间码；原子写入并拒绝覆盖其他工程 |
+| 批量队列 / 共享模板 / 多账号 | 未实现（团队版路线） | 见「付费」 |
 
 ## 平台规则与字幕安全区
 
@@ -152,7 +152,7 @@ uv run shotsheet analyze demo.mp4 --platform xiaohongshu --caption-box 70,80,8,8
 uv run shotsheet rules shots.json --caption-box 88,100,4,96   # 越界示例，退出码 1
 ```
 
-诚实说明：v0.1 无法识别已经烧进画面里的字幕。安全区校验的对象是 `source.caption_box` 这块**计划**字幕区，而不是原片文字的实际包围盒。规则 id 写成 `planned_caption_safe_area` 就是为了不造成误解。
+诚实说明：v0.2.0 仍无法识别已经烧进画面里的字幕。安全区校验的对象是 `source.caption_box` 这块**计划**字幕区，而不是原片文字的实际包围盒。规则 id 写成 `planned_caption_safe_area` 就是为了不造成误解。
 
 ## 导出剪映
 
@@ -174,34 +174,35 @@ jianying/
    └─ draft_meta_info.json
 ```
 
-把 `<draft-name>` 目录复制进剪映的 `com.lveditor.draft` 目录，并把 `root_meta_info.json` 里的 `all_draft_store` 条目合并进该目录的同名文件，即可注册工程。默认 draft 目录名带上平台与画幅（例如 `demo-douyin-9x16`、`demo-xiaohongshu-3x4`），同一条源片分别导出抖音和小红书时不会互相覆盖；draft id 也把平台与画幅算进哈希。也可以直接把 `--jianying-dir` 指向 `com.lveditor.draft`：工具会按 draft id 合并 `root_meta_info.json`，不会清掉已有工程；如果同名目录里已经是另一个 draft id，导出会拒绝覆盖并提示换一个 `--draft-name`。草稿里每个镜头一段，`target_timerange` 与 `source_timerange` 都以微秒记录；没有字幕时只有视频轨，有 ASR 字幕时追加一条文字轨，并按计划字幕区放置。
+把 `<draft-name>` 目录复制进剪映的 `com.lveditor.draft` 目录，并把 `root_meta_info.json` 里的 `all_draft_store` 条目合并进该目录的同名文件，即可注册工程。默认 draft 目录名带上平台与画幅（例如 `demo-douyin-9x16`、`demo-xiaohongshu-3x4`），同一条源片分别导出抖音和小红书时不会互相覆盖；draft id 也把平台、画幅、字幕、计划字幕区与素材路径算进哈希。也可以直接把 `--jianying-dir` 指向 `com.lveditor.draft`：工具会按 draft id 合并 `root_meta_info.json`，不会清掉已有工程；如果同名目录里已经有工程文件（包括剪映 10.1 的 `draft_info.json`）或属于另一个 draft id，导出会拒绝覆盖并保持原有文件不变。三个 JSON 都先写到同目录临时文件再原子替换，写入失败不会留下截断文件，重试可以继续。草稿里每个镜头一段，`target_timerange` 与 `source_timerange` 都以微秒记录；没有字幕时只有视频轨，有 ASR 字幕时追加一条文字轨，并按计划字幕区放置。
 
 **目标版本**：明文 `draft_content.json`，`version: 360000`、`new_version: "75.0.0"`，对应剪映专业版 5.x/6.x 读取的格式。**剪映 10.1 把时间线存进加密的 `draft_info.json`，本工具不写、不解密这个文件**，因此不要把这份明文工程当成 10.1 可直接导入的工程。本机装有剪映专业版 10.1.0（`/Applications/VideoFusion-macOS.app`），但它只读写加密工程，所以本次没有把明文 5.x/6.x 工程导入运行中的剪映：m3 的「实测导入」与「切点误差 <200ms」两项验收均为 **UNVERIFIED**。切点时间码是按 `tc_in`/`tc_out` 逐段换算微秒得到的，不依赖估计；兼容性记录见 [docs/demo-results.json](docs/demo-results.json)。
 
 ## 付费
 
-v0.1 的本地单机版不设付费墙，MIT 开源，拉片、规则校验和导出都可以直接用。收费的是给团队与 MCN 的 v0.2 团队版：
+v0.2.0 的本地单机版不设付费墙，MIT 开源，拉片、规则校验和导出都可以直接用。收费的是给团队与 MCN 的团队版（规划，未实现）：
 
 | 方案 | 价格 | 包含 |
 | --- | --- | --- |
-| 本地版 v0.1 | 免费 | 单机分析、逐镜编辑、三平台规则、HTML 与剪映导出 |
-| 团队版 v0.2 | ¥299 / 月 / 团队 | 5 个席位、500 条/月、批量队列（20 条/次）、共享模板库、多账号并行 |
-| 团队版年付 | ¥2,990 / 年 | 同上，超出部分 ¥0.6 / 条 |
+| 本地版 v0.2.0 | 免费 | 单机分析、逐镜编辑、三平台规则、HTML 与剪映导出 |
+| 团队版（规划） | ¥299 / 月 / 团队 | 5 个席位、500 条/月、批量队列（20 条/次）、共享模板库、多账号并行 |
+| 团队版年付（规划） | ¥2,990 / 年 | 同上，超出部分 ¥0.6 / 条 |
 | 试点代拆 | ¥1,500 / 次 | 用你们的 10 条爆款做一次批量代拆，交付分镜表 HTML + 剪映工程 |
 
-团队版部署在腾讯云轻量 2C4G 上，走微信支付商户号收款。最小成交路径不是让团队先注册 SaaS，而是先把这批片子拆完、确认能拍，再谈私有部署或按月续用。v0.1 不出售账号体系、云端上传或模板市场；这些承诺留到 v0.2 真正实现时再说。
+团队版部署在腾讯云轻量 2C4G 上，走微信支付商户号收款。最小成交路径不是让团队先注册 SaaS，而是先把这批片子拆完、确认能拍，再谈私有部署或按月续用。当前本地版不出售账号体系、云端上传或模板市场；这些承诺留到团队版真正实现时再说。
 
 ## 路线图
 
-- **v0.1（当前）**：本地切镜、时间码、可选 ASR、逐镜视觉描述、三平台规则、网页内联编辑、A4 分镜表、剪映明文 draft 导出。
-- **v0.2（规划，未实现）**：批量队列（20 条/次）、共享模板库、MCN 多账号并行、托管上传；对应上面的团队版价格。
-- **暂不承诺**：从平台链接直接下载、BGM/卡点分析、自动套剪映特效与转场、模板市场。v0.1 的边界就是本地文件进、可拍物料出。
+- **v0.2.0（当前）**：本地切镜、时间码、可选 ASR、逐镜视觉描述、三平台规则、网页内联编辑、A4 分镜表、剪映明文 draft 导出；网页单镜警告、粘贴 Key 自动勾选视觉、保存 409 保护与剪映原子写入。
+- **团队版（规划，未实现）**：批量队列（20 条/次）、共享模板库、MCN 多账号并行、托管上传；对应上面的团队版价格。
+- **暂不承诺**：从平台链接直接下载、BGM/卡点分析、自动套剪映特效与转场、模板市场。当前本地版的边界就是本地文件进、可拍物料出。
 
 ## 已知限制
 
 - 视觉模型的景别、机位、道具判断会错。所以每个单元格都能改，每条都能回查 `tc_in`；价值是把 1–2 小时的逐帧暂停降到 10 分钟核对，不是替代创作者判断。
-- v0.1 只吃本地文件，不处理平台链接下载与合规问题。
+- v0.2.0 只吃本地文件，不处理平台链接下载与合规问题。
 - 无法定位原片里已经烧进画面的字幕；字幕安全区只校验计划字幕区。
+- 片长超过 3 秒却只检测到 1 镜时会给出警告；它只是提示，不保证漏掉的切点已经被找回。
 - 剪映导出面向明文 `draft_content.json` 的版本；10.1 的加密 `draft_info.json` 不在范围内。
 - 平台规则里的钩子窗口与安全区是社区经验值，平台改版后需要改 YAML；`duration_s` 来自公开规则页，但发布时仍以发布页提示为准。
 - 在 macOS 上同时加载 `scenedetect`/PyAV 和系统 `libavdevice` 时，stderr 可能出现 `objc[...]: Class ... is implemented in both ...` 的重复类警告。这是动态库加载提示，不影响切镜或导出结果。

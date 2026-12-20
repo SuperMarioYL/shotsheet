@@ -5,6 +5,42 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-21
+
+### Fixed
+
+- Web: pasting a non-empty API key checks the 视觉描述 box, and the box is no
+  longer unchecked on load when both environment keys are unset. `run()` blocks
+  with an explicit message when vision is checked without an available key, and
+  `POST /analyze` always reports when vision is skipped: `vision=false` with a
+  pasted key now returns a "没有视觉描述" warning instead of empty fields with no
+  notice. The pasted key remains request-only and is never written or echoed.
+- Web: the single-shot detection warning emitted by `analyze_video` is captured
+  and appended to the `warnings` list on both the non-stream and stream
+  `/analyze` paths, so a clip longer than 3 s that yields one shot is reported
+  in the page instead of only on server stderr.
+- Web: `PUT /sheet` must carry the `sheet_path` the tab last received. A stale
+  path (another tab opened a different file, or a concurrent analysis moved the
+  target) returns HTTP 409 and leaves both files untouched. New analyses set the
+  scratch path and write the result in one locked `save_new_analysis()` call.
+- Vision frame sampling: each shot's frames are derived from its own
+  `tc_in`/`tc_out` frame range, so a 3-frame shot no longer samples the next
+  shot's first frame and a short final shot no longer aborts the vision pass.
+- Jianying export: `draft_content.json`, `draft_meta_info.json` and
+  `root_meta_info.json` are written to a sibling temporary file and replaced
+  atomically with `os.replace()`, with all payloads built before any target is
+  replaced. A failed write leaves existing files valid and a retry succeeds.
+- Jianying export: draft ids include captions, caption box, source metadata and
+  the resolved material path. Any existing project folder (including one with
+  10.1's encrypted `draft_info.json`) or `root_meta_info.json` entry for a
+  different draft id is refused instead of overwritten.
+- Analysis: mid-stream decode failures from `scenedetect`/PyAV and a duration
+  object without a frame count become a clean `AnalyzeError` and CLI `error:`
+  line instead of a traceback.
+- Docs and demo: README, README.en.md, docs/demo-results.json and the demo GIF
+  captions describe the corrected v0.2.0 behavior; the recorded 12-shot /
+  60,000,000 µs demo counts and commands are unchanged.
+
 ## [0.1.0] - 2026-11-18
 
 ### m1 — 本地视频到 shots.json
