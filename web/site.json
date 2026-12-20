@@ -67,8 +67,8 @@
         "en": "From analysis to a Jianying draft, segment by segment"
       },
       "body": {
-        "zh": "export 先把画布、轨道和段数打印出来（--dry-run 不写文件），再写出 root_meta_info.json 与 draft 目录：每镜一个视频段，target_timerange 与 source_timerange 都是微秒。draft 名与 id 带平台和画幅，同一条源片导出抖音和小红书不会互相覆盖。",
-        "en": "export first prints the canvas, tracks and segment count (--dry-run writes nothing), then writes root_meta_info.json and the draft folder: one video segment per shot, with target_timerange and source_timerange in microseconds. Draft names and ids include platform and aspect, so a Douyin export and a Xiaohongshu export of the same clip do not overwrite each other."
+        "zh": "export 先把画布、轨道和段数打印出来（--dry-run 不写文件），再写出 root_meta_info.json 与 draft 目录：每镜一个视频段，target_timerange 与 source_timerange 都是微秒。draft 名与 id 带平台、画幅、字幕和素材路径，同一条源片导出抖音和小红书不会互相覆盖；目录里已有其他工程或不同 draft id 时会拒绝覆盖，写入用同目录临时文件原子替换。",
+        "en": "export first prints the canvas, tracks and segment count (--dry-run writes nothing), then writes root_meta_info.json and the draft folder: one video segment per shot, with target_timerange and source_timerange in microseconds. Draft names and ids cover platform, aspect, captions and the material path, so a Douyin export and a Xiaohongshu export of the same clip do not overwrite each other; an existing project folder or a different draft id is refused, and writes replace files atomically from a sibling temporary file."
       },
       "chips": [
         "› version 360000 · 75.0.0",
@@ -81,8 +81,8 @@
         "en": "One local process, vision optional"
       },
       "body": {
-        "zh": "FastAPI 单页和 CLI 共用同一份 shots.json：打开已有文件后，页面里的改动写回该文件并重跑规则。勾选视觉描述时，每镜向火山方舟或阿里云百炼发送 3 张抽帧 JPEG；不勾选则完全本机处理。没有数据库，所有结果都落在文件里。",
-        "en": "The FastAPI page and the CLI share one shots.json: open an existing file, edit a cell, and the change is written back and the rules re-run. With vision enabled, each shot sends three sampled JPEG frames to Volcengine Ark or Alibaba Cloud DashScope; with vision off everything stays on the machine. There is no database; every result lands in a file."
+        "zh": "FastAPI 单页和 CLI 共用同一份 shots.json：打开已有文件后，页面里的改动写回该文件并重跑规则。勾选视觉描述时，每镜向火山方舟或阿里云百炼发送 3 张抽帧 JPEG；在页面里粘贴非空 Key 会自动勾选视觉描述，未勾选时也会明确提示视觉已跳过。没有数据库，所有结果都落在文件里。",
+        "en": "The FastAPI page and the CLI share one shots.json: open an existing file, edit a cell, and the change is written back and the rules re-run. With vision enabled, each shot sends three sampled JPEG frames to Volcengine Ark or Alibaba Cloud DashScope; pasting a non-empty key on the page re-checks vision, and leaving vision off shows an explicit skip notice. There is no database; every result lands in a file."
       },
       "chips": [
         "› local-first",
@@ -194,8 +194,8 @@
   },
   "limitations": [
     {
-      "zh": "录制的输入是一条合成片源：12 个切点都是高对比硬切，所以检测结果正好是 12 镜。真实素材可能得到不同的镜头数；片源过短或只有一镜时，工具会给出提示。",
-      "en": "The recorded input is synthetic: all 12 cuts are high-contrast hard cuts, so detection returned exactly 12 shots. Real footage may produce a different count; a clip that yields a single shot is flagged."
+      "zh": "录制的输入是一条合成片源：12 个切点都是高对比硬切，所以检测结果正好是 12 镜。真实素材可能得到不同的镜头数；片源过短或只有一镜时，CLI 和网页都会给出提示。",
+      "en": "The recorded input is synthetic: all 12 cuts are high-contrast hard cuts, so detection returned exactly 12 shots. Real footage may produce a different count; a clip that yields a single shot is flagged in both the CLI and the page."
     },
     {
       "zh": "本轮没有使用视觉 Key，录制结果里的景别、机位、运镜、道具和场景为空；describe 管线由离线测试中的 mock provider 覆盖。视觉模型本身也会判断错，所以每个单元格都能改，每条都能回查 tc_in。",
@@ -249,8 +249,8 @@
           "en": "From one local clip to a shootable sheet"
         },
         "body": {
-          "zh": "analyze 用 scenedetect 找镜头边界，并从视频流读取时长与帧率；加 --transcribe 时用 faster-whisper 补充字幕。describe 为每一镜按 15%、50%、85% 的位置抽 3 帧，交给 OpenAI 兼容的视觉接口填景别、机位、运镜、道具和场景，默认豆包，可切通义千问 VL。rules 再读取 cn-platforms.yaml 的时长、钩子与计划字幕区规则，最后写出 shots.json 和 A4 版式的 shots.html。",
-          "en": "analyze finds shot boundaries with scenedetect and reads duration and frame rate from the video stream; --transcribe adds captions via faster-whisper. describe samples three frames per shot at 15%, 50% and 85%, then asks an OpenAI-compatible vision endpoint for shot size, camera, movement, props and scene — Doubao by default, Qwen VL as the alternative. rules applies the duration, hook and planned-caption rules from cn-platforms.yaml, and the run writes shots.json plus the A4 shots.html."
+          "zh": "analyze 用 scenedetect 找镜头边界，并从视频流读取时长与帧率；加 --transcribe 时用 faster-whisper 补充字幕。describe 在每一镜自己的帧区间内按 15%、50%、85% 的位置抽 3 帧，交给 OpenAI 兼容的视觉接口填景别、机位、运镜、道具和场景，默认豆包，可切通义千问 VL。rules 再读取 cn-platforms.yaml 的时长、钩子与计划字幕区规则，最后写出 shots.json 和 A4 版式的 shots.html。",
+          "en": "analyze finds shot boundaries with scenedetect and reads duration and frame rate from the video stream; --transcribe adds captions via faster-whisper. describe samples three frames per shot at 15%, 50% and 85% within that shot's own frame range, then asks an OpenAI-compatible vision endpoint for shot size, camera, movement, props and scene — Doubao by default, Qwen VL as the alternative. rules applies the duration, hook and planned-caption rules from cn-platforms.yaml, and the run writes shots.json plus the A4 shots.html."
         },
         "image": {
           "light": "/assets/process-light.svg",
@@ -328,8 +328,8 @@
           "en": "Vision: Doubao by default, Qwen VL as the alternative"
         },
         "body": {
-          "zh": "describe 读取 ARK_API_KEY 或 DASHSCOPE_API_KEY，也可以在网页里为单次请求临时粘贴。默认 doubao-seed-2-1-pro-260915；--provider qwen 切到 qwen3-vl-plus。请求失败或返回值不是 JSON 会报错，未覆盖的镜头字段保持为空并打印覆盖计数；--no-vision 完全跳过视觉，只用切镜和规则。",
-          "en": "describe reads ARK_API_KEY or DASHSCOPE_API_KEY, and the page can accept a key for a single request. The default is doubao-seed-2-1-pro-260915; --provider qwen switches to qwen3-vl-plus. A failed request or a non-JSON answer raises an error, uncovered shots keep empty fields and a coverage count is printed; --no-vision skips vision entirely and keeps cut detection and rules."
+          "zh": "describe 读取 ARK_API_KEY 或 DASHSCOPE_API_KEY，也可以在网页里为单次请求临时粘贴。默认 doubao-seed-2-1-pro-260915；--provider qwen 切到 qwen3-vl-plus。请求失败或返回值不是 JSON 会报错，未覆盖的镜头字段保持为空并打印覆盖计数；--no-vision 完全跳过视觉，只用切镜和规则。网页里粘贴非空 Key 会自动勾选视觉描述，关闭视觉时页面会明确提示已跳过。",
+          "en": "describe reads ARK_API_KEY or DASHSCOPE_API_KEY, and the page can accept a key for a single request. The default is doubao-seed-2-1-pro-260915; --provider qwen switches to qwen3-vl-plus. A failed request or a non-JSON answer raises an error, uncovered shots keep empty fields and a coverage count is printed; --no-vision skips vision entirely and keeps cut detection and rules. Pasting a non-empty key on the page re-checks vision, and skipping vision always shows an explicit notice."
         },
         "code": "export ARK_API_KEY=...\nuv run shotsheet describe shots.json --video demo.mp4 --provider doubao"
       },
@@ -339,8 +339,8 @@
           "en": "The page writes back to the shots.json you opened"
         },
         "body": {
-          "zh": "serve 只监听 127.0.0.1。用「打开已有 shots.json」载入 analyze 写出的文件后，改景别、机位、运镜、道具或场景会 PUT 回同一个路径，页面显示当前写入路径并重新跑规则；在页面里直接分析的视频则写入一个临时 shots.json。",
-          "en": "serve listens on 127.0.0.1 only. Load the file analyze wrote with open an existing shots.json; editing shot size, camera, movement, props or scene PUTs back to that path, the page shows the current write path and the rules re-run. A clip analysed inside the page goes to a scratch shots.json."
+          "zh": "serve 只监听 127.0.0.1。用「打开已有 shots.json」载入 analyze 写出的文件后，改景别、机位、运镜、道具或场景会 PUT 回同一个路径，页面显示当前写入路径并重新跑规则；在页面里直接分析的视频则写入一个临时 shots.json。每个标签页保存自己最近一次打开或分析得到的 sheet_path，若目标已被另一个标签页或并发分析切换，保存会返回 409 而不会覆盖别的文件。",
+          "en": "serve listens on 127.0.0.1 only. Load the file analyze wrote with open an existing shots.json; editing shot size, camera, movement, props or scene PUTs back to that path, the page shows the current write path and the rules re-run. A clip analysed inside the page goes to a scratch shots.json. Each tab keeps the sheet_path it last opened or analysed; if another tab or a concurrent analysis moved the target, saving returns 409 instead of overwriting a different file."
         },
         "code": "uv run shotsheet serve\n# open http://127.0.0.1:8787"
       },
@@ -350,8 +350,8 @@
           "en": "Jianying: dry-run first, then write"
         },
         "body": {
-          "zh": "导出会写出 root_meta_info.json 和 <draft-name>/ 目录。把 <draft-name> 复制进剪映的 com.lveditor.draft，并把 all_draft_store 条目合并进去即可注册；也可以直接把 --jianying-dir 指向 com.lveditor.draft，工具会按 draft id 合并而不清掉已有工程。同名目录已经是另一个 draft id 时会拒绝覆盖。",
-          "en": "The export writes root_meta_info.json and a <draft-name>/ folder. Copy <draft-name> into Jianying's com.lveditor.draft and merge the all_draft_store entry to register it; alternatively point --jianying-dir straight at com.lveditor.draft, where the tool merges by draft id without erasing existing projects. A folder that already holds a different draft id is not overwritten."
+          "zh": "导出会写出 root_meta_info.json 和 <draft-name>/ 目录。把 <draft-name> 复制进剪映的 com.lveditor.draft，并把 all_draft_store 条目合并进去即可注册；也可以直接把 --jianying-dir 指向 com.lveditor.draft，工具会按 draft id 合并而不清掉已有工程。目录里已有工程文件（包括 10.1 的 draft_info.json）或属于另一个 draft id 时会拒绝覆盖；写入先落到同目录临时文件再原子替换，失败不会损坏已有 JSON。",
+          "en": "The export writes root_meta_info.json and a <draft-name>/ folder. Copy <draft-name> into Jianying's com.lveditor.draft and merge the all_draft_store entry to register it; alternatively point --jianying-dir straight at com.lveditor.draft, where the tool merges by draft id without erasing existing projects. A folder that already holds project files (including 10.1's draft_info.json) or a different draft id is not overwritten; writes go to a sibling temporary file and are replaced atomically, so a failure does not corrupt existing JSON."
         },
         "code": "uv run shotsheet export shots.json --jianying-dir ./jianying --dry-run\nuv run shotsheet export shots.json --jianying-dir ./jianying --video demo.mp4"
       }
@@ -379,7 +379,7 @@
   },
   "metadata": {
     "visual_direction": "Dark-first neon timeline: a vertical source clip resolves into timecoded shots, a rule band and a Jianying draft; blueprint grid, monospace evidence, thin wires with traveling pulses. Light figures keep the same semantic tokens from palette.json at readable contrast. The particle scene is illustrative and separate from the recorded demo facts.",
-    "content_version": 1,
-    "source_version": "v0.1.0"
+    "content_version": 2,
+    "source_version": "v0.2.0"
   }
 }

@@ -366,3 +366,64 @@ def test_cli_rejects_non_video_input(tmp_path: Path) -> None:
     assert "error: could not open" in message
     assert "Traceback" not in message
     assert not output.exists()
+
+
+def test_decode_failure_during_scene_detection_becomes_analyze_error(
+    synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scenedetect
+
+    def broken_detect(self: object, *args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated PyAV/scenedetect decode error")
+
+    monkeypatch.setattr(scenedetect.SceneManager, "detect_scenes", broken_detect)
+
+    with pytest.raises(AnalyzeError, match="could not decode.*simulated PyAV"):
+        analyze_video(synthetic_clip)
+
+
+def test_cli_reports_decode_failure_without_traceback(
+    synthetic_clip: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scenedetect
+
+    def broken_detect(self: object, *args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated PyAV/scenedetect decode error")
+
+    monkeypatch.setattr(scenedetect.SceneManager, "detect_scenes", broken_detect)
+    output = tmp_path / "trig.json"
+
+    result = CliRunner().invoke(app, ["analyze", str(synthetic_clip), "-o", str(output)])
+
+    assert result.exit_code == 1
+    message = result.output + result.stderr
+    assert "error: could not decode" in message
+    assert "Traceback" not in message
+    assert not output.exists()
+
+
+def test_frame_num_without_frame_api_raises_analyze_error() -> None:
+    from shotsheet.pipeline.analyze import _frame_num
+
+    with pytest.raises(AnalyzeError, match="could not read a frame number"):
+        _frame_num(object())
+
+
+def test_cli_reports_missing_frame_count_without_traceback(
+    synthetic_clip: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shotsheet.pipeline import analyze as analyze_module
+
+    def broken_frame_num(timecode: object) -> int:
+        raise AnalyzeError("could not read a frame number from duration")
+
+    monkeypatch.setattr(analyze_module, "_frame_num", broken_frame_num)
+    output = tmp_path / "frames.json"
+
+    result = CliRunner().invoke(app, ["analyze", str(synthetic_clip), "-o", str(output)])
+
+    assert result.exit_code == 1
+    message = result.output + result.stderr
+    assert "error: could not read a frame number" in message
+    assert "Traceback" not in message
+    assert not output.exists()

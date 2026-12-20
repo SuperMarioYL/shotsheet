@@ -42,6 +42,8 @@ same directory twice therefore produces byte-identical JSON.
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,7 +127,7 @@ def export_jianying_draft(
         if video_path is not None
         else sheet.source.file
     )
-    draft_id = _draft_id(sheet, plan)
+    draft_id = _draft_id(sheet, plan, material_path=material_path)
     content = _draft_content(
         sheet,
         plan,
@@ -149,11 +151,12 @@ def export_jianying_draft(
     content_path = project_dir / "draft_content.json"
     meta_path = project_dir / "draft_meta_info.json"
     root_meta_path = root / "root_meta_info.json"
-    _guard_existing_draft(content_path, draft_id, project_dir)
+    _guard_existing_draft(project_dir, content_path, draft_id)
+    merged_root_meta = _merge_root_meta(root_meta_path, root_meta)
     project_dir.mkdir(parents=True, exist_ok=True)
     _write_json(content_path, content)
     _write_json(meta_path, meta)
-    _register_root_meta(root_meta_path, root_meta)
+    _write_json(root_meta_path, merged_root_meta)
 
     return JianyingExport(
         root=root,
@@ -266,21 +269,42 @@ def _default_draft_name(sheet: ShotSheet, profile: PlatformProfile) -> str:
     return f"{stem}-{sheet.source.platform.value}-{aspect_tag}"
 
 
-def _draft_id(sheet: ShotSheet, plan: DraftPlan) -> str:
-    # Platform and aspect stay in the key as well, so passing the same explicit
-    # --draft-name for two platforms still yields distinct draft ids and the
-    # overwrite guard fires instead of silently replacing a differently sized
-    # canvas.
-    key = "/".join(
+def _draft_id(sheet: ShotSheet, plan: DraftPlan, *, material_path: str) -> str:
+    # The id covers everything that changes the exported draft: timing, canvas,
+    # captions, planned caption box, source metadata and the resolved material
+    # path. Two sheets with the same basename and shot timing but different
+    # captions (or a different --video path) therefore get different ids and
+    # the overwrite guard fires instead of silently replacing an existing draft.
+    box = sheet.source.caption_box
+    key = json.dumps(
         [
             "shotsheet",
             plan.draft_name,
             plan.platform.value,
             plan.aspect_ratio,
             sheet.source.file,
-            str(sheet.source.duration_ms),
-            *(f"{shot.tc_in}-{shot.tc_out}-{shot.duration_ms}" for shot in sheet.shots),
-        ]
+            sheet.source.duration_ms,
+            round(sheet.source.fps, 6),
+            [box.top, box.bottom, box.left, box.right],
+            material_path,
+            [
+                [
+                    shot.tc_in,
+                    shot.tc_out,
+                    shot.duration_ms,
+                    None
+                    if shot.caption is None
+                    else [
+                        shot.caption.text,
+                        shot.caption.in_ms,
+                        shot.caption.out_ms,
+                    ],
+                ]
+                for shot in sheet.shots
+            ],
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     return str(uuid.uuid5(_NAMESPACE, key))
 
@@ -752,27 +776,83 @@ def _format_us(value: int) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{micros // 1000:03d}"
 
 
-def _guard_existing_draft(content_path: Path, draft_id: str, project_dir: Path) -> None:
+def _guard_existing_draft(project_dir: Path, content_path: Path, draft_id: str) -> None:
     """Refuse to overwrite a draft folder that belongs to a different sheet."""
-    if not content_path.is_file():
+    if not project_dir.exists():
         return
-    try:
-        existing = json.loads(content_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"refusing to overwrite unreadable {content_path}: {exc}") from exc
-    existing_id = existing.get("id") if isinstance(existing, dict) else None
-    if existing_id != draft_id:
+    if not project_dir.is_dir():
         raise ValueError(
-            f"{project_dir} already contains a different draft; choose another --draft-name"
+            f"{project_dir} exists and is not a draft folder; choose another --draft-name"
         )
 
+    files = [path for path in project_dir.rglob("*") if path.is_file()]
+    if not files:
+        return
 
-def _register_root_meta(path: Path, payload: dict[str, object]) -> None:
-    """Merge the new draft into an existing root_meta_info.json.
+    existing_ids: set[str] = set()
+    for path, key in (
+        (content_path, "id"),
+        (project_dir / "draft_meta_info.json", "draft_id"),
+    ):
+        if not path.is_file():
+            continue
+        existing_id = _read_json_id(path, key)
+        if existing_id is not None:
+            existing_ids.add(existing_id)
+
+    if existing_ids:
+        if any(existing_id != draft_id for existing_id in existing_ids):
+            raise ValueError(
+                f"{project_dir} already contains a different draft; choose another --draft-name"
+            )
+        return
+
+    # A previous interrupted write may have left only a truncated or empty
+    # draft_content.json; allow a retry to replace that file.
+    if (
+        len(files) == 1
+        and files[0] == content_path
+        and _is_unreadable_json(content_path)
+    ):
+        return
+    raise ValueError(
+        f"{project_dir} already contains a different draft; choose another --draft-name"
+    )
+
+
+def _read_json_id(path: Path, key: str) -> str | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _is_unreadable_json(path: Path) -> bool:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    if not text.strip():
+        return True
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        return True
+    return False
+
+
+def _merge_root_meta(path: Path, payload: dict[str, object]) -> dict[str, object]:
+    """Return the root_meta_info.json payload merged with this draft.
 
     ``--jianying-dir`` may point at a real 剪映 draft root. Replacing that file
     would delete every other project from the editor's draft list, so new
-    entries are merged by draft id and unknown fields are preserved.
+    entries are merged by draft id and unknown fields are preserved. An entry
+    that points at the same project folder with a different draft id is
+    rejected before anything is written.
     """
     store = payload.get("all_draft_store")
     entry = store[0] if isinstance(store, list) and store else None
@@ -782,37 +862,93 @@ def _register_root_meta(path: Path, payload: dict[str, object]) -> None:
     if not isinstance(draft_id, str):
         raise ValueError("draft plan is missing its draft id")
 
-    if path.is_file():
-        try:
-            existing = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError(f"refusing to overwrite unreadable {path}: {exc}") from exc
-        if not isinstance(existing, dict):
-            raise ValueError(f"refusing to overwrite {path}: not a JSON object")
-        entries = existing.get("all_draft_store")
-        if not isinstance(entries, list):
-            entries = []
-        for index, item in enumerate(entries):
-            if isinstance(item, dict) and item.get("draft_id") == draft_id:
-                entries[index] = entry
-                break
-        else:
-            entries.append(entry)
-        existing["all_draft_store"] = entries
-        ids = existing.get("draft_ids")
-        if not isinstance(ids, list):
-            ids = []
-        if draft_id not in ids:
-            ids.append(draft_id)
-        existing["draft_ids"] = ids
-        if "root_path" not in existing:
-            existing["root_path"] = payload.get("root_path")
-        payload = existing
-    _write_json(path, payload)
+    if not path.is_file():
+        return payload
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"refusing to overwrite unreadable {path}: {exc}") from exc
+    if not isinstance(existing, dict):
+        raise ValueError(f"refusing to overwrite {path}: not a JSON object")
+
+    entries = existing.get("all_draft_store")
+    if not isinstance(entries, list):
+        entries = []
+    new_folder = entry.get("draft_fold_path")
+    new_name = entry.get("draft_name")
+    for item in entries:
+        if not isinstance(item, dict) or item.get("draft_id") == draft_id:
+            continue
+        same_folder = (
+            isinstance(item.get("draft_fold_path"), str)
+            and isinstance(new_folder, str)
+            and _same_path(item["draft_fold_path"], new_folder)
+        ) or item.get("draft_name") == new_name
+        if same_folder:
+            raise ValueError(
+                f"{path} already registers this folder as a different draft; "
+                "choose another --draft-name"
+            )
+
+    merged: list[object] = []
+    replaced = False
+    for item in entries:
+        if isinstance(item, dict) and item.get("draft_id") == draft_id:
+            if not replaced:
+                merged.append(entry)
+                replaced = True
+            continue
+        merged.append(item)
+    if not replaced:
+        merged.append(entry)
+    existing["all_draft_store"] = merged
+
+    ids = existing.get("draft_ids")
+    if not isinstance(ids, list):
+        ids = []
+    if draft_id not in ids:
+        ids.append(draft_id)
+    seen: set[object] = set()
+    unique_ids: list[object] = []
+    for value in ids:
+        if value in seen:
+            continue
+        seen.add(value)
+        unique_ids.append(value)
+    existing["draft_ids"] = unique_ids
+    if "root_path" not in existing:
+        existing["root_path"] = payload.get("root_path")
+    return existing
+
+
+def _same_path(first: str, second: str) -> bool:
+    try:
+        return Path(first).expanduser().resolve() == Path(second).expanduser().resolve()
+    except OSError:
+        return first == second
 
 
 def _write_json(path: Path, payload: dict[str, object]) -> None:
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    data = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temp_path = Path(handle.name)
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, path)
+        temp_path = None
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink()
+            except FileNotFoundError:
+                pass

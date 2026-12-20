@@ -258,11 +258,16 @@ def _describe_shot(
 
 
 def _extract_frames(ffmpeg: str, video: Path, shot: Shot, fps: float) -> list[bytes]:
-    start_s = parse_timecode(shot.tc_in, fps)
-    duration_s = shot.duration_ms / 1000
+    start_frame = round(parse_timecode(shot.tc_in, fps) * fps)
+    end_frame = round(parse_timecode(shot.tc_out, fps) * fps)
+    frame_count = max(1, end_frame - start_frame)
     frames: list[bytes] = []
     for position in _FRAME_POSITIONS[:FRAMES_PER_SHOT]:
-        timestamp = start_s + duration_s * position
+        # Stay inside this shot's own frame range: seek to just before the
+        # chosen frame's presentation time so ffmpeg cannot land on the first
+        # frame of the next shot (or past the end of a short final shot).
+        target_frame = start_frame + min(frame_count - 1, int(position * frame_count))
+        timestamp = max(0.0, (target_frame - 0.5) / fps)
         command = [
             ffmpeg,
             "-nostdin",

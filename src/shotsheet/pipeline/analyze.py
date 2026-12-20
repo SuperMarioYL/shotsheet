@@ -189,11 +189,17 @@ def _detect_scenes(path: Path) -> tuple[list[_Scene], float]:
         fps = _frame_rate(video)
         manager = SceneManager()
         manager.add_detector(ContentDetector())
-        manager.detect_scenes(video, show_progress=False)
-        scenes = manager.get_scene_list(start_in_scene=True)
+        try:
+            manager.detect_scenes(video, show_progress=False)
+            scenes = manager.get_scene_list(start_in_scene=True)
+        except Exception as exc:
+            # scenedetect surfaces decoder/PyAV failures as various exception
+            # types (VideoOpenFailure, av.error.FFmpegError, RuntimeError) while
+            # reading frames; report them through the CLI's clean error path.
+            raise AnalyzeError(
+                f"could not decode {path.name} as a video ({str(exc).strip()})"
+            ) from exc
         total_frames = _frame_num(video.duration)
-    except VideoOpenFailure as exc:
-        raise AnalyzeError(f"could not decode {path.name} as a video ({str(exc).strip()})") from exc
     finally:
         video.close()
 
@@ -231,5 +237,13 @@ def _frame_num(timecode: Any) -> int:
     # scenedetect 0.7 exposes frame_num; earlier releases only expose get_frames().
     frame_num = getattr(timecode, "frame_num", None)
     if frame_num is None:
-        frame_num = timecode.get_frames()
-    return int(frame_num)
+        get_frames = getattr(timecode, "get_frames", None)
+        if not callable(get_frames):
+            raise AnalyzeError(
+                f"could not read a frame number from {type(timecode).__name__}"
+            )
+        frame_num = get_frames()
+    try:
+        return int(frame_num)
+    except (TypeError, ValueError) as exc:
+        raise AnalyzeError(f"could not read a frame number from {type(timecode).__name__}") from exc
